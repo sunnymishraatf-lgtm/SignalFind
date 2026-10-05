@@ -183,8 +183,15 @@ fun SettingsScreen(
             }
 
             SectionHeader("About")
+            val pkgInfo = remember {
+                try {
+                    context.packageManager.getPackageInfo(context.packageName, 0)
+                } catch (_: Exception) {
+                    null
+                }
+            }
             Text(
-                "SignalFind 1.0.0 — offline SMS phone recovery.\n" +
+                "SignalFind ${pkgInfo?.versionName ?: "?"} — offline SMS phone recovery.\n" +
                     "Core recovery works without internet, accounts, or cloud services. " +
                     "Location history never leaves this device.",
                 style = MaterialTheme.typography.bodyMedium,
