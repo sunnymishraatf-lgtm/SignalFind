@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,6 +38,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,8 +66,9 @@ fun SetupWizardScreen(
     onFinished: () -> Unit
 ) {
     val perms by vm.perms.collectAsState()
-    var step by remember { mutableIntStateOf(0) }
-    var consent by remember { mutableStateOf(false) }
+    // Saveable so rotating the phone mid-setup does not restart the wizard.
+    var step by rememberSaveable { mutableStateOf(0) }
+    var consent by rememberSaveable { mutableStateOf(false) }
     var pinSaved by remember { mutableStateOf(false) }
     var trustedCount by remember { mutableIntStateOf(0) }
 
@@ -115,72 +118,80 @@ fun SetupWizardScreen(
         Column(
             modifier = Modifier
                 .padding(pad)
+                .imePadding()
                 .fillMaxSize()
                 .padding(16.dp)
-                .verticalScroll(rememberScrollState())
         ) {
-            when (step) {
-                0 -> WelcomeStep()
-                1 -> HowItWorksStep(consent, onConsent = { consent = it })
-                2 -> LocationStep(
-                    perms = perms,
-                    onGrantForeground = {
-                        locationLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION
+            // Only the step content scrolls; Back/Next stay pinned at the bottom.
+            // (Spacer(weight) inside a verticalScroll Column is ignored, which
+            // used to leave the buttons floating right under short content.)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState(), enabled = true)
+            ) {
+                when (step) {
+                    0 -> WelcomeStep()
+                    1 -> HowItWorksStep(consent, onConsent = { consent = it })
+                    2 -> LocationStep(
+                        perms = perms,
+                        onGrantForeground = {
+                            locationLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
                             )
-                        )
-                    },
-                    onGrantBackground = {
-                        if (Build.VERSION.SDK_INT >= 29) {
-                            backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                        },
+                        onGrantBackground = {
+                            if (Build.VERSION.SDK_INT >= 29) {
+                                backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                            }
                         }
-                    }
-                )
-                3 -> SmsStep(
-                    perms = perms,
-                    onGrantSms = {
-                        smsLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.RECEIVE_SMS,
-                                Manifest.permission.SEND_SMS
+                    )
+                    3 -> SmsStep(
+                        perms = perms,
+                        onGrantSms = {
+                            smsLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.RECEIVE_SMS,
+                                    Manifest.permission.SEND_SMS
+                                )
                             )
-                        )
-                    },
-                    onGrantNotifications = {
-                        if (Build.VERSION.SDK_INT >= 33) {
-                            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        },
+                        onGrantNotifications = {
+                            if (Build.VERSION.SDK_INT >= 33) {
+                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
                         }
+                    )
+                    4 -> PinStep(
+                        alreadySet = pinSaved,
+                        onSaved = { pinSaved = true }
+                    )
+                    5 -> TrustedNumberStep(
+                        onCountChanged = { trustedCount = it }
+                    )
+                    6 -> {
+                        Text(
+                            "Send a test recovery command",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Try a command exactly as you would send it by SMS. " +
+                                "Preview shows the reply text; nothing is sent unless you choose the real test.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        val testVm: TestViewModel = viewModel()
+                        TestRecoveryContent(vm = testVm)
                     }
-                )
-                4 -> PinStep(
-                    alreadySet = pinSaved,
-                    onSaved = { pinSaved = true }
-                )
-                5 -> TrustedNumberStep(
-                    onCountChanged = { trustedCount = it }
-                )
-                6 -> {
-                    Text(
-                        "Send a test recovery command",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Try a command exactly as you would send it by SMS. " +
-                            "Preview shows the reply text; nothing is sent unless you choose the real test.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    val testVm: TestViewModel = viewModel()
-                    TestRecoveryContent(vm = testVm)
+                    7 -> DoneStep()
                 }
-                7 -> DoneStep()
             }
-
-            Spacer(Modifier.weight(1f))
             Spacer(Modifier.height(16.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),

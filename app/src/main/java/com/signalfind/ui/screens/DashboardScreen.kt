@@ -22,6 +22,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,7 +46,7 @@ fun DashboardScreen(
 ) {
     val state by vm.state.collectAsState()
     val lastEvent by vm.lastEvent.collectAsState()
-    LaunchedEffect(Unit) { vm.refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("SignalFind", fontWeight = FontWeight.Bold) }) }

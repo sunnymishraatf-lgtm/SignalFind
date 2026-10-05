@@ -3,12 +3,15 @@ package com.signalfind.ui.screens
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,6 +28,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -59,13 +64,17 @@ fun SettingsScreen(
     var showPinDialog by remember { mutableStateOf(false) }
     var keywordDraft by remember(state.keyword) { mutableStateOf(state.keyword) }
     var simExpanded by remember { mutableStateOf(false) }
+    val phonePermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { vm.refresh() }
 
-    LaunchedEffect(Unit) { vm.refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
 
     AppScaffold(title = "Settings", onBack = onBack) { pad ->
         Column(
             modifier = Modifier
                 .padding(pad)
+                .imePadding()
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -91,7 +100,9 @@ fun SettingsScreen(
             )
             OutlinedTextField(
                 value = keywordDraft,
-                onValueChange = { keywordDraft = it.uppercase().filter(Char::isLetterOrDigit).take(16) },
+                onValueChange = { input ->
+                    keywordDraft = input.uppercase().filter { c -> c in 'A'..'Z' || c in '0'..'9' }.take(16)
+                },
                 label = { Text("Emergency keyword (alias for LOCATION)") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
@@ -105,6 +116,9 @@ fun SettingsScreen(
                         "Without it, the system default SIM is used.",
                     style = MaterialTheme.typography.bodyMedium
                 )
+                WideButton("Grant Phone permission", onClick = {
+                    phonePermLauncher.launch(android.Manifest.permission.READ_PHONE_STATE)
+                })
                 WideButton("Open app settings", onClick = {
                     val intent = Intent(
                         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

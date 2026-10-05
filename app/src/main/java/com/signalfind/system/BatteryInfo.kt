@@ -14,11 +14,18 @@ data class BatteryState(
 object BatteryInfo {
     fun get(context: Context): BatteryState {
         val bm = context.getSystemService(BatteryManager::class.java)
-        val level = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
 
         val intent: Intent? = context.registerReceiver(
             null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)
         )
+        var level = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        if (level <= 0) {
+            // Some devices report 0/-1 from the property API; derive the
+            // percentage from the sticky broadcast instead of showing "0%".
+            val raw = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            if (raw >= 0 && scale > 0) level = raw * 100 / scale
+        }
         val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL

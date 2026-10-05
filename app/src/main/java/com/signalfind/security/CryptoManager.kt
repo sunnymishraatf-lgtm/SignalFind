@@ -26,19 +26,49 @@ class CryptoManager(context: Context) {
     companion object {
         const val PBKDF2_ITERATIONS = 120_000
         private const val PBKDF2_KEY_BITS = 256
+        private const val PREFS_NAME = "signalfind_secure_prefs"
     }
 
     private val masterKey: MasterKey = MasterKey.Builder(context)
         .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
         .build()
 
-    val securePrefs: SharedPreferences = EncryptedSharedPreferences.create(
-        context,
-        "signalfind_secure_prefs",
-        masterKey,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-    )
+    val securePrefs: SharedPreferences = createSecurePrefs(context)
+
+    /**
+     * EncryptedSharedPreferences throws when the Keystore master key no longer
+     * matches the file — e.g. after a device restore or on OEMs that wipe
+     * Keystore entries. Without recovery, the app would crash on every launch
+     * AND every incoming SMS (a crash loop). Instead, discard the unreadable
+     * key + file once and rebuild; the user simply goes through setup again.
+     */
+    private fun createSecurePrefs(context: Context): SharedPreferences {
+        return try {
+            buildSecurePrefs(context)
+        } catch (_: Exception) {
+            try {
+                java.security.KeyStore.getInstance("AndroidKeyStore").apply {
+                    load(null)
+                    deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+                }
+            } catch (_: Exception) {
+            }
+            try {
+                context.deleteSharedPreferences(PREFS_NAME)
+            } catch (_: Exception) {
+            }
+            buildSecurePrefs(context)
+        }
+    }
+
+    private fun buildSecurePrefs(context: Context): SharedPreferences =
+        EncryptedSharedPreferences.create(
+            context,
+            PREFS_NAME,
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
 
     fun randomSalt(): ByteArray = ByteArray(16).also { SecureRandom().nextBytes(it) }
 

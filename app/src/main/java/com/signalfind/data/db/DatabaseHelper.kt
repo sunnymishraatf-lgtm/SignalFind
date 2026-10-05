@@ -27,6 +27,9 @@ class DatabaseHelper(context: Context) :
 
         private const val T_TRUSTED = "trusted_numbers"
         private const val T_EVENTS = "recovery_events"
+
+        /** History is capped so wrong-PIN noise can never grow the DB unbounded. */
+        private const val MAX_EVENTS = 500
     }
 
     /** Bumped after every write so [Flow] observers re-query. */
@@ -140,7 +143,12 @@ class DatabaseHelper(context: Context) :
             put("longitude", event.longitude)
             put("replyStatus", event.replyStatus)
         }
-        val id = writableDatabase.insertOrThrow(T_EVENTS, null, values)
+        val db = writableDatabase
+        val id = db.insertOrThrow(T_EVENTS, null, values)
+        db.execSQL(
+            "DELETE FROM $T_EVENTS WHERE id NOT IN " +
+                "(SELECT id FROM $T_EVENTS ORDER BY timestamp DESC, id DESC LIMIT $MAX_EVENTS)"
+        )
         bump()
         id
     }

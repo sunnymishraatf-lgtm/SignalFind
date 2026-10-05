@@ -67,10 +67,19 @@ class SmsReceiver : BroadcastReceiver() {
         if (!CommandParser.looksLikeCommand(body, keyword)) return // not ours; ignore
 
         val sender = com.signalfind.util.PhoneNumberUtils.normalize(senderRaw)
+        val senderTrusted = container.trustedRepo.isTrusted(sender)
 
         // Trusted-sender gate (default ON).
-        if (settings.isTrustedOnly() && !container.trustedRepo.isTrusted(sender)) {
+        if (settings.isTrustedOnly() && !senderTrusted) {
             Log.i(TAG, "ignored command from untrusted sender")
+            return
+        }
+
+        // Untrusted senders (only possible with the gate off) share a global
+        // failure budget so PIN guessing cannot rotate through sender numbers.
+        // Trusted numbers are never subject to it.
+        if (!senderTrusted && container.rateLimiter.isGloballyLocked()) {
+            Log.i(TAG, "globally locked; ignored untrusted sender")
             return
         }
 
@@ -88,18 +97,18 @@ class SmsReceiver : BroadcastReceiver() {
 
         val parsed = CommandParser.parse(body, keyword)
         if (parsed == null) {
-            container.rateLimiter.recordFailure(sender)
+            recordFailure(container.rateLimiter, sender, senderTrusted)
             Log.i(TAG, "malformed command rejected")
             // Audit trail for trusted senders only — stranger noise is ignored
             // silently, exactly like their messages.
-            if (container.trustedRepo.isTrusted(sender)) {
+            if (senderTrusted) {
                 container.responder.recordRejection(sender, "UNKNOWN", "MALFORMED")
             }
             return
         }
 
         if (!settings.verifyPin(parsed.pin)) {
-            container.rateLimiter.recordFailure(sender)
+            recordFailure(container.rateLimiter, sender, senderTrusted)
             Log.i(TAG, "PIN mismatch")
             // The sender reached the PIN gate, so a probing attempt is worth
             // recording (masked) for the owner to see.
@@ -107,11 +116,12 @@ class SmsReceiver : BroadcastReceiver() {
                 sender, parsed.command.javaClass.simpleName.uppercase(), "PIN_WRONG"
             )
             // Helpful to the real owner, silent to strangers: the "incorrect
-            // PIN" hint goes only to trusted senders, and never while locked
-            // out (which would otherwise confirm the app's presence).
-            if (container.trustedRepo.isTrusted(sender) &&
-                container.rateLimiter.check(sender) is RateLimiter.Decision.Allow
-            ) {
+            // PIN" hint goes only to trusted senders, and never once this
+            // failure triggered the lockout (which would otherwise confirm
+            // the app's presence). Uses isLocked(), not check(): recordFailure
+            // just stamped "last", so check() would always answer TooFrequent
+            // here and the notice would never be sent.
+            if (senderTrusted && !container.rateLimiter.isLocked(sender)) {
                 container.responder.sendInvalidPinNotice(sender)
             }
             return
@@ -120,5 +130,19 @@ class SmsReceiver : BroadcastReceiver() {
         container.rateLimiter.recordSuccess(sender)
         val sent = container.responder.handle(sender, parsed.command)
         Log.i(TAG, "command ${parsed.command.javaClass.simpleName} handled, reply sent=$sent")
+    }
+
+    /**
+     * Failed attempts feed the per-sender budget for trusted numbers and the
+     * shared global budget for untrusted ones (gate off). Trusted numbers can
+     * never be locked out by strangers.
+     */
+    private fun recordFailure(
+        limiter: RateLimiter,
+        sender: String,
+        senderTrusted: Boolean
+    ) {
+        if (senderTrusted) limiter.recordFailure(sender)
+        else limiter.recordGlobalFailure(sender)
     }
 }

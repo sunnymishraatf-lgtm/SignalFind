@@ -17,6 +17,10 @@ treats **every incoming SMS as hostile** until it passes all gates.
    salted SHA-256 digest. The PIN never appears in logs, toasts, or history.
 4. **Rate gate** — per-sender: ≥5 s between commands; 5 bad PINs in
    10 minutes → 15-minute silent lockout; success resets the counter.
+   When "trusted only" is off, untrusted senders additionally share a
+   **global** failure budget (15 fails → 15-minute lockout), so PIN guessing
+   cannot dodge the lockout by rotating sender numbers. Trusted numbers are
+   never subject to the global budget.
 
 A wrong PIN from a **trusted** sender gets one helpful
 "incorrect PIN" reply (so the owner can fix a typo) — never while locked
@@ -52,6 +56,10 @@ out, and never to untrusted senders.
   probing. Stranger noise is never recorded.
 - RING is capped at 60 s, raises the alarm stream only for its duration,
   restores volume after, and is stoppable from its notification.
+- Recovery history is capped at 500 entries.
+- If the Keystore master key is ever lost (device restore, OEM keystore
+  wipe), the app discards the unreadable encrypted file and returns to
+  setup instead of crash-looping.
 - Location is **never** uploaded anywhere; history never leaves the device.
 
 ### Known limits (honest)

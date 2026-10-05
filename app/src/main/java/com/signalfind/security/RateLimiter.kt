@@ -25,6 +25,15 @@ class RateLimiter(context: Context) {
         private const val FAIL_WINDOW_MS = 10 * 60_000L
         private const val MAX_FAILS = 5
         private const val LOCKOUT_MS = 15 * 60_000L
+
+        // Across ALL senders: stops PIN brute-forcing by rotating (or spoofing)
+        // sender numbers when "trusted numbers only" is switched off. Only
+        // consulted for untrusted senders, so strangers can never lock the
+        // owner's trusted numbers out.
+        private const val GLOBAL_MAX_FAILS = 15
+        private const val GLOBAL_KEY_FAILS = "rl_global_fails"
+        private const val GLOBAL_KEY_WINDOW = "rl_global_window"
+        private const val GLOBAL_KEY_LOCK = "rl_global_lock"
     }
 
     sealed interface Decision {
@@ -50,6 +59,20 @@ class RateLimiter(context: Context) {
         return Decision.Allow
     }
 
+    /**
+     * True while [sender] is in its lockout period. Side-effect free, unlike
+     * [check]: after [recordFailure] stamps "last", check() always answers
+     * TooFrequent, so this is the right query for post-failure decisions.
+     */
+    @Synchronized
+    fun isLocked(sender: String): Boolean =
+        System.currentTimeMillis() < prefs.getLong(keyFor(sender, "lock"), 0L)
+
+    /** True while the global untrusted-sender budget is exhausted. */
+    @Synchronized
+    fun isGloballyLocked(): Boolean =
+        System.currentTimeMillis() < prefs.getLong(GLOBAL_KEY_LOCK, 0L)
+
     @Synchronized
     fun recordFailure(sender: String) {
         val now = System.currentTimeMillis()
@@ -68,6 +91,33 @@ class RateLimiter(context: Context) {
             .putLong(keyFor(sender, "last"), now)
         if (fails >= MAX_FAILS) {
             edit.putLong(keyFor(sender, "lock"), now + LOCKOUT_MS)
+        }
+        edit.apply()
+    }
+
+    /**
+     * Records a failed attempt from an UNTRUSTED sender against the shared
+     * global budget. Trusted senders keep their own per-number budget so a
+     * stranger flood can never lock the owner out. Also stamps the sender's
+     * last-activity so the 5-second minimum interval still applies.
+     */
+    @Synchronized
+    fun recordGlobalFailure(sender: String) {
+        val now = System.currentTimeMillis()
+        var fails = prefs.getInt(GLOBAL_KEY_FAILS, 0)
+        var windowStart = prefs.getLong(GLOBAL_KEY_WINDOW, 0L)
+        if (now - windowStart > FAIL_WINDOW_MS) {
+            fails = 0
+            windowStart = now
+        }
+        fails += 1
+        val edit = prefs.edit()
+            .putInt(GLOBAL_KEY_FAILS, fails)
+            .putLong(GLOBAL_KEY_WINDOW, windowStart)
+            .putLong(keyFor(sender, "last"), now)
+        if (fails >= GLOBAL_MAX_FAILS) {
+            edit.putLong(GLOBAL_KEY_LOCK, now + LOCKOUT_MS)
+            edit.putInt(GLOBAL_KEY_FAILS, 0)
         }
         edit.apply()
     }
