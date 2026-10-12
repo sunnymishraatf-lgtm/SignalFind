@@ -103,7 +103,11 @@ fun SetupWizardScreen(
 
     val nextEnabled = when (step) {
         1 -> consent
-        2 -> perms.fineLocation
+        // Background location (API 29+) is required, not optional: the SMS
+        // receiver runs in the background, and without it every LOCATION
+        // command fails with "permission not granted".
+        2 -> perms.fineLocation &&
+            (Build.VERSION.SDK_INT < 29 || perms.backgroundLocation)
         3 -> perms.sms
         4 -> pinSaved
         5 -> trustedCount > 0
